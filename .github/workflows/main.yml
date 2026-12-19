@@ -19,6 +19,14 @@ jobs:
       - name: Generate debug keystore
         run: |
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: Add placeholder web client ID
+        run: |
+          mkdir -p app/src/main/res/values
+          cat << 'EOF' > app/src/main/res/values/firebase_placeholders.xml
+          <resources>
+            <string name="default_web_client_id">placeholder-web-client-id</string>
+          </resources>
+          EOF
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
       - name: Upload APK
