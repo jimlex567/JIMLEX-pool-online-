@@ -19,9 +19,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Make Gradle executable
-        run: chmod +x gradlew
+          - name: Find Gradle wrapper
+  run: |
+    pwd
+    ls -la
+    find . -name gradlew -type f
 
       - name: Build APK
         run: ./gradlew assembleDebug
