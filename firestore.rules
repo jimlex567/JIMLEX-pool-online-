@@ -1,0 +1,185 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameKey(key) {
+      return key is string && key.size() >= 3 && key.size() <= 18 && key.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-HJ-NP-Z2-9]{6}$');
+    }
+
+    function isValidAvatarId(avatarId) {
+      return avatarId in ['champion', 'eight', 'nine', 'six', 'seven', 'two'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.username is string && data.username.size() >= 3 && data.username.size() <= 18 &&
+        data.username.matches('^[a-zA-Z0-9_]+$') &&
+        data.avatarId is string && isValidAvatarId(data.avatarId) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
+        data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 1000000 &&
+        data.matchesWon is int && data.matchesWon >= 0 && data.matchesWon <= 1000000 &&
+        data.matchesLost is int && data.matchesLost >= 0 && data.matchesLost <= 1000000 &&
+        data.matchesPlayed == data.matchesWon + data.matchesLost &&
+        data.rankLabel is string && data.rankLabel.size() >= 3 && data.rankLabel.size() <= 30 &&
+        (!('migratedFromGuestId' in data) || (data.migratedFromGuestId is string && data.migratedFromGuestId.size() <= 32)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMatchRecord(data) {
+      return data.modeLabel is string && data.modeLabel.size() >= 1 && data.modeLabel.size() <= 40 &&
+        data.opponentName is string && data.opponentName.size() >= 1 && data.opponentName.size() <= 40 &&
+        data.won is bool &&
+        data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 5000 &&
+        data.ballsPotted is int && data.ballsPotted >= 0 && data.ballsPotted <= 30 &&
+        data.playedAt is timestamp && data.playedAt <= request.time;
+    }
+
+    function isValidUsernameClaim(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+        data.username is string && data.username.size() >= 3 && data.username.size() <= 18 &&
+        data.username.matches('^[a-zA-Z0-9_]+$') &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidRoom(data) {
+      return data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128 &&
+        data.hostName is string && data.hostName.size() >= 3 && data.hostName.size() <= 24 &&
+        data.modeLabel is string && data.modeLabel.size() >= 3 && data.modeLabel.size() <= 40 &&
+        data.status in ['WAITING', 'ACTIVE', 'FINISHED'] &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 2 &&
+        data.memberUids[0] is string &&
+        (!('guestPlayerId' in data) || (data.guestPlayerId is string && data.guestPlayerId.size() >= 1 && data.guestPlayerId.size() <= 128)) &&
+        (!('guestPlayerName' in data) || (data.guestPlayerName is string && data.guestPlayerName.size() >= 3 && data.guestPlayerName.size() <= 24)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Owner-only private player profile (blocks cross-user reads and email/PII leaks)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'username', 'avatarId', 'xp', 'matchesPlayed', 'matchesWon', 'matchesLost', 'rankLabel', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'username', 'avatarId', 'email', 'xp', 'matchesPlayed', 'matchesWon', 'matchesLost', 'rankLabel', 'migratedFromGuestId', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidUserProfile(incoming()) &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'avatarId', 'xp', 'matchesPlayed', 'matchesWon', 'matchesLost', 'rankLabel', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      // Owner-only immutable match history
+      match /matches/{matchId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(matchId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(matchId) &&
+          request.auth.uid == userId &&
+          incoming().keys().hasAll(['modeLabel', 'opponentName', 'won', 'xpEarned', 'ballsPotted', 'playedAt']) &&
+          incoming().keys().hasOnly(['modeLabel', 'opponentName', 'won', 'xpEarned', 'ballsPotted', 'playedAt']) &&
+          isValidMatchRecord(incoming());
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(matchId) && request.auth.uid == userId;
+      }
+    }
+
+    // Non-PII unique username registry
+    match /usernames/{usernameKey} {
+      allow get: if isSignedIn() && isValidUsernameKey(usernameKey);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidUsernameKey(usernameKey) &&
+        incoming().keys().hasAll(['userId', 'username', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'username', 'createdAt']) &&
+        isValidUsernameClaim(incoming()) &&
+        incoming().username.lower() == usernameKey;
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidUsernameKey(usernameKey) && existing().userId == request.auth.uid;
+    }
+
+    // Private rooms accessed by exact 6-character invitation code; list restricted to members
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+        isValidRoomCode(roomCode) &&
+        incoming().keys().hasAll(['hostId', 'hostName', 'modeLabel', 'status', 'memberUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['hostId', 'hostName', 'modeLabel', 'status', 'memberUids', 'createdAt', 'updatedAt']) &&
+        incoming().hostId == request.auth.uid &&
+        incoming().status == 'WAITING' &&
+        incoming().memberUids.size() == 1 &&
+        incoming().memberUids[0] == request.auth.uid &&
+        isValidRoom(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidRoom(incoming()) &&
+        isValidRoomCode(roomCode) &&
+        existing().status != 'FINISHED' &&
+        incoming().hostId == existing().hostId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Action: second player joins via invitation code
+          (
+            existing().status == 'WAITING' &&
+            incoming().status == 'ACTIVE' &&
+            !(request.auth.uid in existing().memberUids) &&
+            incoming().memberUids.size() == 2 &&
+            existing().hostId in incoming().memberUids &&
+            request.auth.uid in incoming().memberUids &&
+            incoming().guestPlayerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'memberUids', 'guestPlayerId', 'guestPlayerName', 'updatedAt'])
+          ) ||
+          // Action: host closes or updates room status
+          (
+            existing().hostId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidRoomCode(roomCode) && existing().hostId == request.auth.uid;
+    }
+  }
+}

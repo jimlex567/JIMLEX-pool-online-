@@ -1,0 +1,6 @@
+{
+  "name": "Jimlex Pool Online",
+  "description": "Premium online billiards game with guest mode, Google Sign-In, player profiles, rankings, practice mode, and private room matchmaking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated player profile stored per Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "username": { "type": "string", "description": "Unique display username (3-18 chars, alphanumeric/underscore)." },
+        "avatarId": { "type": "string", "enum": ["champion", "eight", "nine", "six", "seven", "two"] },
+        "email": { "type": "string", "description": "Optional verified account email (private to owner only)." },
+        "xp": { "type": "integer", "description": "Total experience points earned." },
+        "matchesPlayed": { "type": "integer", "description": "Total matches played." },
+        "matchesWon": { "type": "integer", "description": "Total matches won." },
+        "matchesLost": { "type": "integer", "description": "Total matches lost." },
+        "rankLabel": { "type": "string", "description": "Derived rank tier label." },
+        "migratedFromGuestId": { "type": "string", "description": "Optional guest player ID preserved during upgrade." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "username", "avatarId", "xp", "matchesPlayed", "matchesWon", "matchesLost", "rankLabel", "createdAt", "updatedAt"]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Immutable completed match history entry scoped to the owning player.",
+      "type": "object",
+      "properties": {
+        "modeLabel": { "type": "string" },
+        "opponentName": { "type": "string" },
+        "won": { "type": "boolean" },
+        "xpEarned": { "type": "integer" },
+        "ballsPotted": { "type": "integer" },
+        "playedAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["modeLabel", "opponentName", "won", "xpEarned", "ballsPotted", "playedAt"]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Non-PII username reservation document enforcing unique usernames.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "username", "createdAt"]
+    },
+    "PrivateRoom": {
+      "title": "PrivateRoom",
+      "description": "Private 8-ball room identified by a 6-character invitation code.",
+      "type": "object",
+      "properties": {
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "modeLabel": { "type": "string" },
+        "status": { "type": "string", "enum": ["WAITING", "ACTIVE", "FINISHED"] },
+        "memberUids": { "type": "array" },
+        "guestPlayerId": { "type": "string" },
+        "guestPlayerName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["hostId", "hostName", "modeLabel", "status", "memberUids", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only player profile and private account metadata."
+    },
+    "/users/{userId}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Owner-only immutable match history subcollection."
+    },
+    "/usernames/{usernameKey}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Atomic unique username registry (no PII)."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/PrivateRoom" },
+      "description": "Private rooms joined via 6-character invitation code."
+    }
+  }
+}
